@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-gBbYOuP3dHbimHmEUrbg9tNWZw1stnFB9WKqHeR4Wg0='; style-src 'sha256-boPiCHwfTSD7fyocltRBLNZBKcOZjLTJn2MZV4ZLCok='; connect-src https://ppng.io; base-uri 'none'; form-action 'none'">
+<title>OMIA • Защищённое получение</title>
+<style>body{font:18px system-ui,sans-serif;color:#dfe4ea;background:#15191e;margin:32px auto;padding:0 20px;max-width:460px}h1{font-size:30px;color:#ff952d}button{font:inherit;font-weight:bold;padding:16px;border:0;background:#ff952d;color:#181818;border-radius:12px;width:100%;margin:12px 0}button:disabled{opacity:.5}#status{white-space:pre-wrap;overflow-wrap:anywhere}small{color:#b6bbc3}</style></head>
+<body><h1>OMIA</h1><h2>Защищённое получение</h2><p id="status">Проверяю код…</p>
+<button id="receive" disabled>Получить и расшифровать</button><button id="cancel" hidden>Остановить</button><button id="save" hidden>Скачать файл</button>
+<small>Тестовая версия • до 16 МиБ. Только несекретные файлы.</small>
+<script>
+const MAX=16*1024*1024;
+const enc=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true});
+const b64=b=>btoa(String.fromCharCode(...b)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const unb64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'=')),x=>x.charCodeAt(0));
+function combine(...parts){const a=new Uint8Array(parts.reduce((n,x)=>n+x.length,0));let o=0;for(const p of parts){a.set(p,o);o+=p.length}return a}
+function goodName(n){return n.length>0&&n!=='.'&&n!=='..'&&!/[/\\\u0000-\u001f]/.test(n)&&enc.encode(n).length<=1024}
+async function sha(b){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),v=>v.toString(16).padStart(2,'0')).join('')}
+function saveAs(data,name){const u=URL.createObjectURL(new Blob([data],{type:'application/octet-stream'}));const a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000)}
+async function openEnvelope(bytes,keyText){
+ if(bytes.length<59||bytes.length>MAX+1100||dec.decode(bytes.slice(0,5))!=='OMIA1')throw Error('Неверный формат или размер.');
+ const token=dec.decode(bytes.slice(5,27));
+ if(!/^[A-Za-z0-9_-]{22}$/.test(token)||!/^[A-Za-z0-9_-]{43}$/.test(keyText))throw Error('Неверный формат ключа или файла.');
+ const key=await crypto.subtle.importKey('raw',unb64(keyText),{name:'AES-GCM'},false,['decrypt']);
+ const raw=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(27,39),additionalData:enc.encode('OMIA-QR-LAB-v1:'+token),tagLength:128},key,bytes.slice(39)));
+ const n=new DataView(raw.buffer).getUint32(0,false);
+ if(n<1||n>1024||n+4>raw.length)throw Error('Неверные данные.');
+ const name=dec.decode(raw.slice(4,4+n));if(!goodName(name))throw Error('Неверное имя.');
+ const data=raw.slice(4+n);return {name,data,hash:await sha(data)};
+}
+
+async function boundedDownload(url,signal,onProgress){
+ const r=await fetch(url,{signal,credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',mode:'cors'});
+ if(!r.ok||!r.body)throw Error('Загрузка не началась.');
+ onProgress(0);
+ const limit=MAX+1100,reader=r.body.getReader(),parts=[];let total=0;
+ try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.length;if(total>limit)throw Error('Тестовый лимит 16 МБ.');parts.push(value);onProgress(total)}}
+ catch(e){try{await reader.cancel()}catch(_){}throw e}
+ return combine(...parts);
+}
+
+const $=id=>document.getElementById(id);
+function parseFragment(hash){
+ const m=String(hash).match(/^#OMIA1\.([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})$/);
+ if(!m)throw Error('Неверный или неполный код OMIA.');
+ return {url:'https://ppng.io/omia-'+m[1]+'.omia',key:m[2]};
+}
+let pair=null,restored=null,controller=null;
+try{
+ if(!globalThis.crypto?.subtle||!globalThis.isSecureContext)throw Error('Требуется защищённая HTTPS-страница.');
+ if(location.protocol!=='https:')throw Error('Требуется HTTPS.');
+ if(!location.hash){$('status').textContent='Страница OMIA готова. Отсканируйте QR-код из программы.';throw Error('Страница OMIA готова. Отсканируйте QR-код из программы.')}
+ pair=parseFragment(location.hash);
+ history.replaceState(null,'',location.pathname);
+ $('receive').disabled=false;
+ $('status').textContent='Код принят. Нажмите «Получить и расшифровать».';
+}catch(e){$('status').textContent=e.message}
+$('cancel').onclick=()=>controller?.abort();
+window.addEventListener('pagehide',()=>{controller?.abort();pair=null;restored=null});
+$('receive').onclick=async()=>{
+ if(!pair||controller)return;
+ controller=new AbortController();let idle=null,total=null,stage='network';
+ $('receive').disabled=true;$('cancel').hidden=false;
+ try{
+  const progress=n=>{clearTimeout(idle);idle=setTimeout(()=>controller?.abort(),30000);$('status').textContent='Скачано '+Math.floor(n/1024)+' КБ…'};
+  total=setTimeout(()=>controller?.abort(),300000);progress(0);
+  const bytes=await boundedDownload(pair.url,controller.signal,progress);
+  clearTimeout(idle);stage='crypto';$('status').textContent='Проверяю AES-GCM…';
+  restored=await openEnvelope(bytes,pair.key);
+  $('status').textContent='Успех. Файл '+restored.name+' расшифрован и проверен.';
+  $('save').hidden=false;
+ }catch(e){$('status').textContent=stage==='crypto'?'Проверка AES-GCM не прошла. Файл не сохранён.':'Загрузка прервана. Создайте новый QR-код.'}
+ finally{clearTimeout(idle);clearTimeout(total);pair=null;controller=null;$('cancel').hidden=true}
+};
+$('save').onclick=()=>{if(restored)saveAs(restored.data,restored.name)};
+</script></body></html>
