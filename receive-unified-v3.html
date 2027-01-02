@@ -1,0 +1,80 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Y2JK73ow1o2dsiza8pCT7eBM84ywV93MfDv47wy+Dzc='; style-src 'sha256-IIpFZWFccQUKgujkX61Meilu9zqCnEyoz9LUa/0fRs8='; connect-src http:; base-uri 'none'; form-action 'none'"><title>OMIA • Автоматический маршрут</title><style>body{font:18px system-ui,sans-serif;color:#dfe4ea;background:#15191e;margin:32px auto;padding:0 20px;max-width:460px}h1{font-size:30px;color:#ff952d}button{font:inherit;font-weight:bold;padding:16px;border:0;background:#ff952d;color:#181818;border-radius:12px;width:100%;margin:12px 0}button:disabled{opacity:.5}#status{white-space:pre-wrap;overflow-wrap:anywhere}</style></head><body><h1>OMIA</h1><h2>Автоматический выбор связи</h2><p id="status" role="status" aria-live="polite">Проверяю код…</p><button id="retry" disabled>Повторить проверку</button><script>
+'use strict';
+const $=id=>document.getElementById(id);
+const enc=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true});
+const b64=b=>btoa(String.fromCharCode(...b)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const unb64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'=')),x=>x.charCodeAt(0));
+const root='https://dik8lak-svg.github.io/Omia-receiv/',localPage=root+'receive-lan-v6.html',internetPage=root+'receive-internet-stream-v8.html';
+const show=t=>{$('status').textContent=t};
+let pair=null,active=false,leaving=false;const controllers=new Set();
+function parseFragment(hash){
+ const m=String(hash).match(/^#OMIA-U1\.([A-Za-z0-9_-]{1,2048})$/);
+ if(!m)throw Error('Неверный или неполный QR-код OMIA.');
+ const v=JSON.parse(dec.decode(unb64(m[1])));
+ if(!Array.isArray(v)||v.length!==3||v[0]!==1||!Array.isArray(v[1])||v[1].length>4)throw Error('Неверный перечень маршрутов.');
+ let key=null;const seen=new Set(),rows=[];
+ for(const a of v[1]){
+  if(!Array.isArray(a)||a.length!==2||!['hotspot','router'].includes(a[0])||typeof a[1]!=='string')throw Error('Неверный маршрут.');
+  const p=a[1].match(/^OMIAL2\.((?:[0-9]{1,3}\.){3}[0-9]{1,3}):([1-9][0-9]{0,4})\.([A-Za-z0-9_-]{32})\.([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})$/);
+  if(!p)throw Error('Неверный локальный адрес.');
+  const ip=p[1].split('.').map(Number),port=Number(p[2]);
+  if(ip.some(x=>x<0||x>255)||ip.join('.')!==p[1]||port>65535||!(ip[0]===10||(ip[0]===172&&ip[1]>=16&&ip[1]<=31)||(ip[0]===192&&ip[1]===168)))throw Error('Разрешён только частный IPv4.');
+  if(key!==null&&key!==p[5])throw Error('Несогласованный ключ.');key=p[5];
+  const path='/'+p[3]+'.omia',url='http://'+p[1]+':'+port+path;
+  if(seen.has(url))throw Error('Повтор маршрута.');seen.add(url);
+  rows.push({kind:a[0],fragment:a[1],path,url,auth:p[4]});
+ }
+ let internet=null;
+ if(v[2]!==null){
+  if(typeof v[2]!=='string')throw Error('Неверный интернет-маршрут.');
+  const i=v[2].match(/^OMIA-I5\.p\.([A-Za-z0-9_-]{22})\.([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})$/);
+  if(!i||(key!==null&&key!==i[2]))throw Error('Несогласованный интернет-маршрут.');internet=v[2];
+ }
+ if(!rows.length&&!internet)throw Error('Нет маршрутов.');
+ return {rows,internet};
+}
+async function probe(row,ms=4000){
+ const ctrl=new AbortController();controllers.add(ctrl);const timer=setTimeout(()=>ctrl.abort(),ms);
+ let reader=null;
+ try{
+  const k=await crypto.subtle.importKey('raw',unb64(row.auth),{name:'HMAC',hash:'SHA-256'},false,['sign','verify']);
+  const nonce=b64(crypto.getRandomValues(new Uint8Array(16)));
+  const tag=b64(new Uint8Array(await crypto.subtle.sign('HMAC',k,enc.encode('OMIA-UNIFIED-PROBE-v1:'+row.path+':'+nonce))));
+  const res=await fetch(row.url,{method:'GET',headers:{'X-OMIA-Resume':'probe.'+nonce+'.'+tag},signal:ctrl.signal,credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',mode:'cors',targetAddressSpace:'local'});
+  if(!res.ok||!res.body||res.headers.get('Content-Length')!=='43')return false;
+  reader=res.body.getReader();const bytes=new Uint8Array(43);let pos=0;
+  while(true){const {value,done}=await reader.read();if(done)break;if(!value||pos+value.length>bytes.length)return false;bytes.set(value,pos);pos+=value.length;}
+  if(pos!==43)return false;const answer=dec.decode(bytes);
+  if(!/^[A-Za-z0-9_-]{43}$/.test(answer))return false;
+  return await crypto.subtle.verify('HMAC',k,unb64(answer),enc.encode('OMIA-UNIFIED-PROBE-OK-v1:'+row.path+':'+nonce));
+ }catch(e){return false}
+ finally{clearTimeout(timer);ctrl.abort();controllers.delete(ctrl);if(reader){try{await reader.cancel()}catch(_){}try{reader.releaseLock()}catch(_){}}}
+}
+async function choose(p,probeFn=probe){
+ const outcomes=await Promise.all(p.rows.map(async row=>({row,ok:await probeFn(row)})));
+ const selected=outcomes.find(x=>x.ok&&x.row.kind==='hotspot')||outcomes.find(x=>x.ok&&x.row.kind==='router');
+ if(selected)return {page:localPage,fragment:selected.row.fragment,kind:selected.row.kind};
+ return p.internet?{page:internetPage,fragment:p.internet,kind:'internet'}:null;
+}
+async function start(){
+ if(active||leaving||!pair)return;
+ active=true;$('retry').disabled=true;show('Проверяю доступные локальные пути. Файл пока не передаётся…');
+ try{
+  const route=await choose(pair);
+  if(leaving)return;
+  if(!route){show('Связь не найдена. Подключитесь к одной сети и повторите проверку.');$('retry').disabled=false;return;}
+  show('Выбран '+(route.kind==='hotspot'?'хот-спот Windows':route.kind==='router'?'роутер':'защищённый интернет (curl)')+'. Открываю страницу получения…');
+  pair=null;location.replace(route.page+'#'+route.fragment);
+ }catch(e){if(!leaving){show('Не удалось выбрать маршрут. Повторите проверку.');$('retry').disabled=false}}
+ finally{active=false}
+}
+try{
+ if(!globalThis.crypto?.subtle||!globalThis.isSecureContext||location.protocol!=='https:')throw Error('Требуется защищённая HTTPS-страница.');
+ pair=parseFragment(location.hash);history.replaceState(null,'',location.pathname);
+ $('retry').onclick=start;$('retry').disabled=false;
+ // Scan alone initiates only bounded authenticated local reachability probes.
+ // The existing receiving page requires a separate explicit tap to send bytes.
+ void start();
+}catch(e){show(e.message)}
+window.addEventListener('pagehide',()=>{leaving=true;pair=null;for(const c of controllers)c.abort()});
+</script></body></html>
