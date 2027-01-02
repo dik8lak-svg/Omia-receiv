@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-jkrlpj13jVhEcdm1zXnZzwlSCJ+ls0PtYWFgEpo9UCs='; style-src 'sha256-boPiCHwfTSD7fyocltRBLNZBKcOZjLTJn2MZV4ZLCok='; connect-src http:; base-uri 'none'; form-action 'none'">
+<title>OMIA • Защищённое получение • локальная сеть с восстановлением</title>
+<style>body{font:18px system-ui,sans-serif;color:#dfe4ea;background:#15191e;margin:32px auto;padding:0 20px;max-width:460px}h1{font-size:30px;color:#ff952d}button{font:inherit;font-weight:bold;padding:16px;border:0;background:#ff952d;color:#181818;border-radius:12px;width:100%;margin:12px 0}button:disabled{opacity:.5}#status{white-space:pre-wrap;overflow-wrap:anywhere}small{color:#b6bbc3}</style></head>
+<body><h1>OMIA</h1><h2>Защищённое получение • локальная сеть с восстановлением</h2><p id="status" role="status" aria-live="polite">Проверяю код…</p>
+<p id="awakeStatus" role="status" aria-live="polite" hidden></p>
+<button id="receive" disabled>Скачать файл</button>
+<button id="stopReceive" hidden>Остановить получение</button>
+<p id="closeHint" role="status" aria-live="polite"></p>
+<button id="closeTab" hidden>Закрыть вкладку</button>
+
+<script>
+const MAX=16*1024*1024;
+const enc=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true});
+const b64=b=>btoa(String.fromCharCode(...b)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const unb64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'=')),x=>x.charCodeAt(0));
+function combine(...parts){const a=new Uint8Array(parts.reduce((n,x)=>n+x.length,0));let o=0;for(const p of parts){a.set(p,o);o+=p.length}return a}
+function goodName(n){return n.length>0&&n!=='.'&&n!=='..'&&!/[/\\\u0000-\u001f]/.test(n)&&enc.encode(n).length<=1024}
+async function sha(b){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),v=>v.toString(16).padStart(2,'0')).join('')}
+function saveAs(data,name){const u=URL.createObjectURL(data instanceof Blob ? data : new Blob([data],{type:'application/octet-stream'}));const a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),900000)}
+async function openEnvelope(bytes,keyText){
+ if(bytes.length<59||bytes.length>MAX+1100||dec.decode(bytes.slice(0,5))!=='OMIA1')throw Error('Неверный формат или размер.');
+ const token=dec.decode(bytes.slice(5,27));
+ if(!/^[A-Za-z0-9_-]{22}$/.test(token)||!/^[A-Za-z0-9_-]{43}$/.test(keyText))throw Error('Неверный формат ключа или файла.');
+ const key=await crypto.subtle.importKey('raw',unb64(keyText),{name:'AES-GCM'},false,['decrypt']);
+ const raw=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(27,39),additionalData:enc.encode('OMIA-QR-LAB-v1:'+token),tagLength:128},key,bytes.slice(39)));
+ const n=new DataView(raw.buffer).getUint32(0,false);
+ if(n<1||n>1024||n+4>raw.length)throw Error('Неверные данные.');
+ const name=dec.decode(raw.slice(4,4+n));if(!goodName(name))throw Error('Неверное имя.');
+ const data=raw.slice(4+n);return {name,data,hash:await sha(data)};
+}
+
+/**
+ * [js-sha256]{@link https://github.com/emn178/js-sha256}
+ *
+ * @version 0.11.0
+ * @author Chen, Yi-Cyuan [emn178@gmail.com]
+ * @copyright Chen, Yi-Cyuan 2014-2024
+ * @license MIT
+ */
+!function(){"use strict";function t(t,i){i?(d[0]=d[16]=d[1]=d[2]=d[3]=d[4]=d[5]=d[6]=d[7]=d[8]=d[9]=d[10]=d[11]=d[12]=d[13]=d[14]=d[15]=0,this.blocks=d):this.blocks=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],t?(this.h0=3238371032,this.h1=914150663,this.h2=812702999,this.h3=4144912697,this.h4=4290775857,this.h5=1750603025,this.h6=1694076839,this.h7=3204075428):(this.h0=1779033703,this.h1=3144134277,this.h2=1013904242,this.h3=2773480762,this.h4=1359893119,this.h5=2600822924,this.h6=528734635,this.h7=1541459225),this.block=this.start=this.bytes=this.hBytes=0,this.finalized=this.hashed=!1,this.first=!0,this.is224=t}function i(i,r,s){var e,n=typeof i;if("string"===n){var o,a=[],u=i.length,c=0;for(e=0;e<u;++e)(o=i.charCodeAt(e))<128?a[c++]=o:o<2048?(a[c++]=192|o>>>6,a[c++]=128|63&o):o<55296||o>=57344?(a[c++]=224|o>>>12,a[c++]=128|o>>>6&63,a[c++]=128|63&o):(o=65536+((1023&o)<<10|1023&i.charCodeAt(++e)),a[c++]=240|o>>>18,a[c++]=128|o>>>12&63,a[c++]=128|o>>>6&63,a[c++]=128|63&o);i=a}else{if("object"!==n)throw new Error(h);if(null===i)throw new Error(h);if(f&&i.constructor===ArrayBuffer)i=new Uint8Array(i);else if(!(Array.isArray(i)||f&&ArrayBuffer.isView(i)))throw new Error(h)}i.length>64&&(i=new t(r,!0).update(i).array());var y=[],p=[];for(e=0;e<64;++e){var l=i[e]||0;y[e]=92^l,p[e]=54^l}t.call(this,r,s),this.update(p),this.oKeyPad=y,this.inner=!0,this.sharedMemory=s}var h="input is invalid type",r="object"==typeof window,s=r?window:{};s.JS_SHA256_NO_WINDOW&&(r=!1);var e=!r&&"object"==typeof self,n=!s.JS_SHA256_NO_NODE_JS&&"object"==typeof process&&process.versions&&process.versions.node;n?s=global:e&&(s=self);var o=!s.JS_SHA256_NO_COMMON_JS&&"object"==typeof module&&module.exports,a="function"==typeof define&&define.amd,f=!s.JS_SHA256_NO_ARRAY_BUFFER&&"undefined"!=typeof ArrayBuffer,u="0123456789abcdef".split(""),c=[-2147483648,8388608,32768,128],y=[24,16,8,0],p=[1116352408,1899447441,3049323471,3921009573,961987163,1508970993,2453635748,2870763221,3624381080,310598401,607225278,1426881987,1925078388,2162078206,2614888103,3248222580,3835390401,4022224774,264347078,604807628,770255983,1249150122,1555081692,1996064986,2554220882,2821834349,2952996808,3210313671,3336571891,3584528711,113926993,338241895,666307205,773529912,1294757372,1396182291,1695183700,1986661051,2177026350,2456956037,2730485921,2820302411,3259730800,3345764771,3516065817,3600352804,4094571909,275423344,430227734,506948616,659060556,883997877,958139571,1322822218,1537002063,1747873779,1955562222,2024104815,2227730452,2361852424,2428436474,2756734187,3204031479,3329325298],l=["hex","array","digest","arrayBuffer"],d=[];!s.JS_SHA256_NO_NODE_JS&&Array.isArray||(Array.isArray=function(t){return"[object Array]"===Object.prototype.toString.call(t)}),!f||!s.JS_SHA256_NO_ARRAY_BUFFER_IS_VIEW&&ArrayBuffer.isView||(ArrayBuffer.isView=function(t){return"object"==typeof t&&t.buffer&&t.buffer.constructor===ArrayBuffer});var A=function(i,h){return function(r){return new t(h,!0).update(r)[i]()}},w=function(i){var h=A("hex",i);n&&(h=b(h,i)),h.create=function(){return new t(i)},h.update=function(t){return h.create().update(t)};for(var r=0;r<l.length;++r){var s=l[r];h[s]=A(s,i)}return h},b=function(t,i){var r,e=require("crypto"),n=require("buffer").Buffer,o=i?"sha224":"sha256";r=n.from&&!s.JS_SHA256_NO_BUFFER_FROM?n.from:function(t){return new n(t)};return function(i){if("string"==typeof i)return e.createHash(o).update(i,"utf8").digest("hex");if(null===i||void 0===i)throw new Error(h);return i.constructor===ArrayBuffer&&(i=new Uint8Array(i)),Array.isArray(i)||ArrayBuffer.isView(i)||i.constructor===n?e.createHash(o).update(r(i)).digest("hex"):t(i)}},_=function(t,h){return function(r,s){return new i(r,h,!0).update(s)[t]()}},v=function(t){var h=_("hex",t);h.create=function(h){return new i(h,t)},h.update=function(t,i){return h.create(t).update(i)};for(var r=0;r<l.length;++r){var s=l[r];h[s]=_(s,t)}return h};t.prototype.update=function(t){if(!this.finalized){var i,r=typeof t;if("string"!==r){if("object"!==r)throw new Error(h);if(null===t)throw new Error(h);if(f&&t.constructor===ArrayBuffer)t=new Uint8Array(t);else if(!(Array.isArray(t)||f&&ArrayBuffer.isView(t)))throw new Error(h);i=!0}for(var s,e,n=0,o=t.length,a=this.blocks;n<o;){if(this.hashed&&(this.hashed=!1,a[0]=this.block,this.block=a[16]=a[1]=a[2]=a[3]=a[4]=a[5]=a[6]=a[7]=a[8]=a[9]=a[10]=a[11]=a[12]=a[13]=a[14]=a[15]=0),i)for(e=this.start;n<o&&e<64;++n)a[e>>>2]|=t[n]<<y[3&e++];else for(e=this.start;n<o&&e<64;++n)(s=t.charCodeAt(n))<128?a[e>>>2]|=s<<y[3&e++]:s<2048?(a[e>>>2]|=(192|s>>>6)<<y[3&e++],a[e>>>2]|=(128|63&s)<<y[3&e++]):s<55296||s>=57344?(a[e>>>2]|=(224|s>>>12)<<y[3&e++],a[e>>>2]|=(128|s>>>6&63)<<y[3&e++],a[e>>>2]|=(128|63&s)<<y[3&e++]):(s=65536+((1023&s)<<10|1023&t.charCodeAt(++n)),a[e>>>2]|=(240|s>>>18)<<y[3&e++],a[e>>>2]|=(128|s>>>12&63)<<y[3&e++],a[e>>>2]|=(128|s>>>6&63)<<y[3&e++],a[e>>>2]|=(128|63&s)<<y[3&e++]);this.lastByteIndex=e,this.bytes+=e-this.start,e>=64?(this.block=a[16],this.start=e-64,this.hash(),this.hashed=!0):this.start=e}return this.bytes>4294967295&&(this.hBytes+=this.bytes/4294967296<<0,this.bytes=this.bytes%4294967296),this}},t.prototype.finalize=function(){if(!this.finalized){this.finalized=!0;var t=this.blocks,i=this.lastByteIndex;t[16]=this.block,t[i>>>2]|=c[3&i],this.block=t[16],i>=56&&(this.hashed||this.hash(),t[0]=this.block,t[16]=t[1]=t[2]=t[3]=t[4]=t[5]=t[6]=t[7]=t[8]=t[9]=t[10]=t[11]=t[12]=t[13]=t[14]=t[15]=0),t[14]=this.hBytes<<3|this.bytes>>>29,t[15]=this.bytes<<3,this.hash()}},t.prototype.hash=function(){var t,i,h,r,s,e,n,o,a,f=this.h0,u=this.h1,c=this.h2,y=this.h3,l=this.h4,d=this.h5,A=this.h6,w=this.h7,b=this.blocks;for(t=16;t<64;++t)i=((s=b[t-15])>>>7|s<<25)^(s>>>18|s<<14)^s>>>3,h=((s=b[t-2])>>>17|s<<15)^(s>>>19|s<<13)^s>>>10,b[t]=b[t-16]+i+b[t-7]+h<<0;for(a=u&c,t=0;t<64;t+=4)this.first?(this.is224?(e=300032,w=(s=b[0]-1413257819)-150054599<<0,y=s+24177077<<0):(e=704751109,w=(s=b[0]-210244248)-1521486534<<0,y=s+143694565<<0),this.first=!1):(i=(f>>>2|f<<30)^(f>>>13|f<<19)^(f>>>22|f<<10),r=(e=f&u)^f&c^a,w=y+(s=w+(h=(l>>>6|l<<26)^(l>>>11|l<<21)^(l>>>25|l<<7))+(l&d^~l&A)+p[t]+b[t])<<0,y=s+(i+r)<<0),i=(y>>>2|y<<30)^(y>>>13|y<<19)^(y>>>22|y<<10),r=(n=y&f)^y&u^e,A=c+(s=A+(h=(w>>>6|w<<26)^(w>>>11|w<<21)^(w>>>25|w<<7))+(w&l^~w&d)+p[t+1]+b[t+1])<<0,i=((c=s+(i+r)<<0)>>>2|c<<30)^(c>>>13|c<<19)^(c>>>22|c<<10),r=(o=c&y)^c&f^n,d=u+(s=d+(h=(A>>>6|A<<26)^(A>>>11|A<<21)^(A>>>25|A<<7))+(A&w^~A&l)+p[t+2]+b[t+2])<<0,i=((u=s+(i+r)<<0)>>>2|u<<30)^(u>>>13|u<<19)^(u>>>22|u<<10),r=(a=u&c)^u&y^o,l=f+(s=l+(h=(d>>>6|d<<26)^(d>>>11|d<<21)^(d>>>25|d<<7))+(d&A^~d&w)+p[t+3]+b[t+3])<<0,f=s+(i+r)<<0,this.chromeBugWorkAround=!0;this.h0=this.h0+f<<0,this.h1=this.h1+u<<0,this.h2=this.h2+c<<0,this.h3=this.h3+y<<0,this.h4=this.h4+l<<0,this.h5=this.h5+d<<0,this.h6=this.h6+A<<0,this.h7=this.h7+w<<0},t.prototype.hex=function(){this.finalize();var t=this.h0,i=this.h1,h=this.h2,r=this.h3,s=this.h4,e=this.h5,n=this.h6,o=this.h7,a=u[t>>>28&15]+u[t>>>24&15]+u[t>>>20&15]+u[t>>>16&15]+u[t>>>12&15]+u[t>>>8&15]+u[t>>>4&15]+u[15&t]+u[i>>>28&15]+u[i>>>24&15]+u[i>>>20&15]+u[i>>>16&15]+u[i>>>12&15]+u[i>>>8&15]+u[i>>>4&15]+u[15&i]+u[h>>>28&15]+u[h>>>24&15]+u[h>>>20&15]+u[h>>>16&15]+u[h>>>12&15]+u[h>>>8&15]+u[h>>>4&15]+u[15&h]+u[r>>>28&15]+u[r>>>24&15]+u[r>>>20&15]+u[r>>>16&15]+u[r>>>12&15]+u[r>>>8&15]+u[r>>>4&15]+u[15&r]+u[s>>>28&15]+u[s>>>24&15]+u[s>>>20&15]+u[s>>>16&15]+u[s>>>12&15]+u[s>>>8&15]+u[s>>>4&15]+u[15&s]+u[e>>>28&15]+u[e>>>24&15]+u[e>>>20&15]+u[e>>>16&15]+u[e>>>12&15]+u[e>>>8&15]+u[e>>>4&15]+u[15&e]+u[n>>>28&15]+u[n>>>24&15]+u[n>>>20&15]+u[n>>>16&15]+u[n>>>12&15]+u[n>>>8&15]+u[n>>>4&15]+u[15&n];return this.is224||(a+=u[o>>>28&15]+u[o>>>24&15]+u[o>>>20&15]+u[o>>>16&15]+u[o>>>12&15]+u[o>>>8&15]+u[o>>>4&15]+u[15&o]),a},t.prototype.toString=t.prototype.hex,t.prototype.digest=function(){this.finalize();var t=this.h0,i=this.h1,h=this.h2,r=this.h3,s=this.h4,e=this.h5,n=this.h6,o=this.h7,a=[t>>>24&255,t>>>16&255,t>>>8&255,255&t,i>>>24&255,i>>>16&255,i>>>8&255,255&i,h>>>24&255,h>>>16&255,h>>>8&255,255&h,r>>>24&255,r>>>16&255,r>>>8&255,255&r,s>>>24&255,s>>>16&255,s>>>8&255,255&s,e>>>24&255,e>>>16&255,e>>>8&255,255&e,n>>>24&255,n>>>16&255,n>>>8&255,255&n];return this.is224||a.push(o>>>24&255,o>>>16&255,o>>>8&255,255&o),a},t.prototype.array=t.prototype.digest,t.prototype.arrayBuffer=function(){this.finalize();var t=new ArrayBuffer(this.is224?28:32),i=new DataView(t);return i.setUint32(0,this.h0),i.setUint32(4,this.h1),i.setUint32(8,this.h2),i.setUint32(12,this.h3),i.setUint32(16,this.h4),i.setUint32(20,this.h5),i.setUint32(24,this.h6),this.is224||i.setUint32(28,this.h7),t},(i.prototype=new t).finalize=function(){if(t.prototype.finalize.call(this),this.inner){this.inner=!1;var i=this.array();t.call(this,this.is224,this.sharedMemory),this.update(this.oKeyPad),this.update(i),t.prototype.finalize.call(this)}};var B=w();B.sha256=B,B.sha224=w(!0),B.sha256.hmac=v(),B.sha224.hmac=v(!0),o?module.exports=B:(s.sha256=B.sha256,s.sha224=B.sha224,a&&define(function(){return B}))}();
+/*
+Copyright (c) 2014-2024 Chen, Yi-Cyuan
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+*/
+const STREAM_MAX=1024**3,STREAM_RECORD=1024*1024,STREAM_META=2+1024+32,STREAM_HEADER=43;
+const STREAM_ENVELOPE_MAX=STREAM_MAX+64*1024;
+class CryptoFailure extends Error{}
+class StorageFailure extends Error{}
+class StreamReader {
+ constructor(stream,onProgress,signal){this.reader=stream.getReader();this.chunk=new Uint8Array(0);this.offset=0;this.total=0;this.progress=onProgress;this.signal=signal;this.ended=false}
+ async next(){
+  if(this.signal?.aborted)throw Error('Cancelled');
+  if(this.offset<this.chunk.length)return true;
+  if(this.ended)return false;
+  const r=await this.reader.read();
+  if(r.done){this.ended=true;return false}
+  this.chunk=r.value;this.offset=0;this.total+=r.value.length;
+  if(this.total>STREAM_ENVELOPE_MAX)throw Error('Too large');
+  this.progress?.(this.total);return true
+ }
+ async exact(n){
+  const out=new Uint8Array(n);let pos=0;
+  while(pos<n){
+   if(!await this.next())throw Error('Truncated file');
+   const count=Math.min(n-pos,this.chunk.length-this.offset);
+   if(!count)continue;
+   out.set(this.chunk.subarray(this.offset,this.offset+count),pos);pos+=count;this.offset+=count;
+  }return out
+ }
+ async rest(limit){
+  let out=new Uint8Array(Math.min(65536,limit)),total=0;
+  while(await this.next()){
+   const c=this.chunk.subarray(this.offset);this.offset=this.chunk.length;
+   if(total+c.length>limit)throw Error('Legacy limit exceeded');
+   if(total+c.length>out.length){const grown=new Uint8Array(Math.min(limit,Math.max(out.length*2,total+c.length)));grown.set(out.subarray(0,total));out=grown}
+   out.set(c,total);total+=c.length;
+  }return out.slice(0,total)
+ }
+ async finish(){while(await this.next()){if(this.chunk.length>this.offset)throw Error('Trailing data')}}
+ async close(){try{await this.reader.cancel()}catch(_){}try{this.reader.releaseLock()}catch(_){}}
+}
+const bytesHex=b=>Array.from(b,v=>v.toString(16).padStart(2,'0')).join('');
+async function createDiskSink(size){
+ let dir=null,entry=null,writer=null;
+ try{
+  if(!navigator.storage?.getDirectory)throw Error('OPFS unsupported');
+  const root=await navigator.storage.getDirectory();
+  dir=await root.getDirectoryHandle('omia-receive-lan-v2',{create:true});
+  if(navigator.storage.estimate){
+   const estimate=await navigator.storage.estimate();
+   if(Number.isFinite(estimate.quota)&&Number.isFinite(estimate.usage)&&estimate.quota-estimate.usage<size+1024*1024)throw Error('Not enough storage');
+  }
+  entry='result-'+bytesHex(crypto.getRandomValues(new Uint8Array(16)))+'.tmp';
+  const handle=await dir.getFileHandle(entry,{create:true});
+  if(typeof handle.createWritable!=='function')throw Error('Writable file unavailable');
+  writer=await handle.createWritable();
+  return {
+   write:async chunk=>writer.write(chunk),
+   finish:async()=>{await writer.close();writer=null;const file=await handle.getFile();if(file.size!==size)throw new StorageFailure('Размер временного файла отличается.');return {data:file,cleanup:async()=>dir.removeEntry(entry)}},
+   abort:async()=>{if(writer)try{await writer.abort()}catch(_){}try{await dir.removeEntry(entry)}catch(_){}}
+  };
+ }catch(e){if(writer)try{await writer.abort()}catch(_){}if(dir&&entry)try{await dir.removeEntry(entry)}catch(_){}throw new StorageFailure('Браузер не предоставляет дисковое хранилище или места недостаточно. Большой файл не сохранён.')}
+}
+async function createOutput(size){
+ if(size>MAX)return createDiskSink(size);
+ const chunks=[];
+ return {write:async data=>chunks.push(data),finish:async()=>({data:combine(...chunks)}),abort:async()=>{chunks.length=0}};
+}
+const RESUME_HEADER='X-OMIA-Resume',RESUME_WAIT=120000,RESUME_IO=8000;
+const RESUME_FIRST=STREAM_HEADER+STREAM_META+16;
+const resumeNow=()=>globalThis.performance?.now?globalThis.performance.now():Date.now();
+class NetworkFailure extends Error{}
+class Cancelled extends Error{}
+class ResumeSession {
+ constructor(pair,signal,onWait){this.pair=pair;this.signal=signal;this.onWait=onWait;this.client=b64(crypto.getRandomValues(new Uint8Array(32)));this.counter=0;this.gapEnd=0;this.everConnected=false;this.conn=null;this.rd=null}
+ async init(){this.auth=await crypto.subtle.importKey('raw',unb64(this.pair.auth),{name:'HMAC',hash:'SHA-256'},false,['sign']);return this}
+ check(){if(this.signal.aborted)throw new Cancelled('Остановлено.');if(this.gapEnd&&resumeNow()>=this.gapEnd)throw new NetworkFailure('Время восстановления связи истекло.')}
+ async proof(action,index){const n=++this.counter,body='OMIA-LAN-RESUME-v2:'+this.pair.path+':'+this.client+':'+n+':'+action+':'+index;const mac=b64(new Uint8Array(await crypto.subtle.sign('HMAC',this.auth,enc.encode(body))));return `${this.client}.${n}.${action}.${index}.${mac}`}
+ async dispose(){const c=this.conn;this.conn=null;if(c){clearTimeout(c.timer);this.signal.removeEventListener('abort',c.onAbort);c.ctrl.abort()}const rd=this.rd;this.rd=null;if(rd){try{rd.reader.cancel().catch(()=>{})}catch(_){}try{rd.reader.releaseLock()}catch(_){}}}
+ async wait(){if(!this.gapEnd)this.gapEnd=resumeNow()+RESUME_WAIT;this.check();this.onWait?.(Math.ceil((this.gapEnd-resumeNow())/1000));await new Promise((resolve,reject)=>{const done=()=>{this.signal.removeEventListener('abort',stop);resolve()},stop=()=>{clearTimeout(timer);this.signal.removeEventListener('abort',stop);reject(new Cancelled('Остановлено.'))},timer=setTimeout(done,Math.min(1000,Math.max(1,this.gapEnd-resumeNow())));this.signal.addEventListener('abort',stop,{once:true});if(this.signal.aborted)stop()});this.check()}
+ verified(){this.gapEnd=0}
+ async request(action,index){
+  this.check();await this.dispose();const ctrl=new AbortController(),onAbort=()=>ctrl.abort();this.signal.addEventListener('abort',onAbort,{once:true});if(this.signal.aborted)onAbort();const conn=this.conn={ctrl,onAbort,timer:null};
+  const arm=()=>{clearTimeout(conn.timer);conn.timer=setTimeout(()=>ctrl.abort(),Math.min(RESUME_IO,this.gapEnd?Math.max(1,this.gapEnd-resumeNow()):RESUME_IO))};conn.arm=arm;
+  try{const proof=await this.proof(action,index);this.check();arm();const r=await fetch(this.pair.url,{method:action==='get'?'GET':'POST',headers:{[RESUME_HEADER]:proof},signal:ctrl.signal,credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',mode:'cors',targetAddressSpace:'local'});clearTimeout(conn.timer);return r}
+  catch(e){await this.dispose();if(this.signal.aborted)throw new Cancelled('Остановлено.');if(this.gapEnd&&resumeNow()>=this.gapEnd)throw new NetworkFailure('Время восстановления связи истекло.');throw new NetworkFailure('Соединение недоступно.')}
+ }
+ async open(index,expected){const r=await this.request('get',index);if(r.status!==200||!r.body){await this.dispose();throw new NetworkFailure('Локальное соединение недоступно.')}this.everConnected=true;const h=r.headers.get('Content-Length');if(!/^[1-9][0-9]{0,9}$/.test(h||''))throw new CryptoFailure('Неверная длина контейнера.');const length=Number(h);if(length>STREAM_ENVELOPE_MAX||expected!==null&&length!==expected)throw new CryptoFailure('Неверная длина контейнера.');this.rd={reader:r.body.getReader(),length,total:0,chunk:new Uint8Array(0),offset:0}}
+ async next(){const rd=this.rd;if(rd.offset<rd.chunk.length)return true;this.check();let part;try{this.conn.arm();part=await rd.reader.read();clearTimeout(this.conn.timer)}catch(e){if(this.signal.aborted)throw new Cancelled('Остановлено.');throw new NetworkFailure('Соединение прервано.')}if(part.done)return false;rd.chunk=part.value;rd.offset=0;rd.total+=part.value.length;if(rd.total>rd.length||rd.total>STREAM_ENVELOPE_MAX)throw new CryptoFailure('Лишние данные в контейнере.');return true}
+ async block(index,n,expected){
+  for(;;){try{this.check();if(!this.rd)await this.open(index,expected);const rd=this.rd,out=new Uint8Array(n);let pos=0;while(pos<n){if(!await this.next())throw new NetworkFailure('Неполный блок.');const count=Math.min(n-pos,rd.chunk.length-rd.offset);if(!count)continue;out.set(rd.chunk.subarray(rd.offset,rd.offset+count),pos);rd.offset+=count;pos+=count}return out}
+   catch(e){if(!(e instanceof NetworkFailure))throw e;await this.dispose();if(!this.everConnected)throw e;await this.wait()}}
+ }
+ async finish(){const rd=this.rd;if(!rd||rd.total!==rd.length||rd.offset!==rd.chunk.length)throw new CryptoFailure('Неверная длина контейнера.');try{if(await this.next())throw new CryptoFailure('Лишние данные в контейнере.')}catch(e){if(!(e instanceof NetworkFailure))throw e;/* All expected ciphertext bytes already received; final digest authenticates them. */}await this.dispose()}
+ async acknowledge(index){for(;;){try{const r=await this.request('ack',index);const ok=r.status===204;await this.dispose();if(ok)return true;throw new NetworkFailure('Нет подтверждения.') }catch(e){if(!(e instanceof NetworkFailure))throw e;await this.dispose();try{await this.wait()}catch(e){if(e instanceof Cancelled)throw e;return false}}}}
+ async cancelOnServer(){if(!this.everConnected||!this.auth)return;const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),2000);try{const proof=await this.proof('stop',0);await fetch(this.pair.url,{method:'POST',headers:{[RESUME_HEADER]:proof},signal:ctrl.signal,credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',mode:'cors',targetAddressSpace:'local'})}catch(_){}finally{clearTimeout(timer)}}
+}
+async function openResumable(session,keyText,onProgress,sinkFactory=createOutput){
+ let sink=null;
+ try{
+  const initial=await session.block(0,RESUME_FIRST,null),header=initial.slice(0,STREAM_HEADER);
+  if(dec.decode(header.slice(0,5))!=='OMIA2')throw new CryptoFailure('Неверный формат контейнера.');
+  const size64=new DataView(header.buffer,header.byteOffset,header.byteLength).getBigUint64(35,false);if(size64>BigInt(STREAM_MAX))throw new CryptoFailure('Лимит 1 ГБ превышен.');
+  const size=Number(size64),count=Math.ceil(size/STREAM_RECORD),envelope=RESUME_FIRST+size+count*16,prefix=header.slice(27,35);
+  if(session.rd.length!==envelope||!/^[A-Za-z0-9_-]{22}$/.test(dec.decode(header.slice(5,27)))||!/^[A-Za-z0-9_-]{43}$/.test(keyText))throw new CryptoFailure('Неверные данные контейнера.');
+  const key=await crypto.subtle.importKey('raw',unb64(keyText),{name:'AES-GCM'},false,['decrypt']);
+  async function decrypt(index,ciphertext){const i=new Uint8Array(4);new DataView(i.buffer).setUint32(0,index,false);try{return new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:combine(prefix,i),additionalData:combine(enc.encode('OMIA-QR-STREAM-v2:'),header,i),tagLength:128},key,ciphertext))}catch(e){throw new CryptoFailure('Проверка AES-GCM не прошла. Файл не сохранён.')}}
+  const meta=await decrypt(0,initial.slice(STREAM_HEADER)),nameLen=new DataView(meta.buffer,meta.byteOffset,meta.byteLength).getUint16(0,false);if(nameLen<1||nameLen>1024)throw new CryptoFailure('Неверное имя.');const name=dec.decode(meta.slice(2,2+nameLen));if(!goodName(name))throw new CryptoFailure('Неверное имя.');const expected=bytesHex(meta.slice(1026,1058));
+  session.verified();sink=await sinkFactory(size);const factory=globalThis.sha256||window.sha256;if(!factory?.create)throw new StorageFailure('Нет потокового SHA-256.');const digest=factory.create();let got=0;
+  for(let index=1;index<=count;index++){
+   session.check();const n=Math.min(STREAM_RECORD,size-got),remaining=envelope-(RESUME_FIRST+(index-1)*(STREAM_RECORD+16));
+   const clear=await decrypt(index,await session.block(index,n+16,remaining));
+   session.check();try{await sink.write(clear)}catch(e){throw new StorageFailure('Запись на диск не выполнена. Файл не сохранён.')}digest.update(clear);got+=clear.length;session.verified();onProgress?.(got,size);
+  }
+  await session.finish();session.check();if(got!==size||digest.hex()!==expected)throw new CryptoFailure('SHA-256 не совпадает. Файл не сохранён.');const out=await sink.finish();sink=null;return {name,hash:expected,endIndex:count+1,...out};
+ }finally{if(sink)await sink.abort();await session.dispose()}
+}
+
+/* Optional Screen Wake Lock and explicit terminal-tab close helper. No settings
+   changes, no hidden activation, no automatic close on an ordinary browser download. */
+class ScreenHold {
+ constructor(doc,nav,status){this.doc=doc;this.nav=nav;this.status=status;this.active=false;this.enabled=true;this.epoch=0;this.lock=null;this.pending=null;}
+ eligible(){return this.active&&this.enabled&&this.doc.visibilityState==='visible';}
+ release(s){if(!s)return;try{Promise.resolve(s.release()).catch(()=>{})}catch(_){} }
+ invalidate(){this.epoch++;const s=this.lock;this.lock=null;this.release(s);}
+ begin(enabled=true){this.active=true;this.enabled=enabled;this.invalidate();if(!enabled){this.status('Экран: удержание отключено.');return}if(!this.eligible()){this.status('Экран: удержание возможно только в видимой вкладке.');return}return this.ensure();}
+ stop(){this.active=false;this.invalidate();this.status('Экран: удержание завершено.');}
+ change(enabled){this.enabled=enabled;this.invalidate();if(!this.active)return;if(!enabled){this.status('Экран: удержание отключено. Передача продолжается.');return}if(this.eligible())return this.ensure();this.status('Экран: удержание возможно только в видимой вкладке.');}
+ visibility(){if(!this.active||!this.enabled)return;if(this.doc.visibilityState!=='visible'){this.invalidate();this.status('Экран: вкладка скрыта; удержание приостановлено.');return}return this.ensure();}
+ ensure(){
+  if(!this.eligible())return;
+  if(this.lock&&!this.lock.released)return;
+  if(this.pending)return this.pending.promise;
+  const request={epoch:this.epoch,promise:null};this.pending=request;
+  request.promise=(async()=>{
+   try{
+    const api=this.nav.wakeLock;
+    if(!api||typeof api.request!=='function'){if(this.eligible()&&this.epoch===request.epoch)this.status('Экран: браузер не поддерживает удержание. Передача продолжается.');return}
+    this.status('Экран: запрашиваю удержание…');
+    const sentinel=await api.request('screen');
+    if(!this.eligible()||this.epoch!==request.epoch){this.release(sentinel);return}
+    if(!sentinel||sentinel.released){this.status('Экран: система не разрешила удержание. Передача продолжается.');return}
+    this.lock=sentinel;
+    sentinel.addEventListener('release',()=>{
+     if(this.lock!==sentinel)return;this.lock=null;
+     if(this.eligible())this.status('Экран: система сняла удержание. Передача продолжается; можно повторить запрос при возврате во вкладку.');
+    },{once:true});
+    this.status('Экран: удержание активно (пока разрешает система).');
+   }catch(_){if(this.eligible()&&this.epoch===request.epoch)this.status('Экран: браузер или система не разрешили удержание. Передача продолжается.');}
+   finally{
+    if(this.pending===request){this.pending=null;
+     // A hidden/visible or on/off transition occurred while this old request was pending.
+     // Release the obsolete result first, then request once for the current visible session.
+     if(this.eligible()&&this.epoch!==request.epoch)void this.ensure();
+    }
+   }
+  })();return request.promise;
+ }
+}
+
+/* One visible action after verified transfer. Browser-managed saving starts
+   automatically; the browser does not disclose when the file is fully saved.
+   Clicking Close explicitly confirms the user has checked the download. */
+class TerminalCloseV3 {
+ constructor(win,{close,receive,hint},discard,download,getRestored){this.win=win;this.button=close;this.receive=receive;this.hint=hint;this.discard=discard;this.download=download;this.getRestored=getRestored;this.phase='active';this.busy=false;close.hidden=true;}
+ activate(phase,acknowledged){this.phase=phase;this.acknowledged=acknowledged;this.receive.hidden=true;this.button.hidden=false;this.button.textContent=phase==='saveError'?'Повторить сохранение':'Закрыть';}
+ async saveAutomatically(acknowledged){
+  if(this.phase!=='active'&&this.phase!=='saveError')return false;
+  if(this.busy||!this.getRestored())return false;
+  this.busy=true;this.receive.hidden=true;this.button.disabled=true;
+  try{await this.download();return true}catch(_){this.activate('saveError',acknowledged);this.hint('Браузер не начал сохранение. Нажмите «Повторить сохранение».');return false}finally{this.busy=false;this.button.disabled=false;}
+ }
+ handedOff(acknowledged){this.activate('download',acknowledged);this.hint((acknowledged?'Файл получен и проверен. ':'Файл проверен, подтверждение компьютеру не доставлено. ')+'Сохранение началось автоматически. Дождитесь окончания загрузки в браузере, затем нажмите «Закрыть».');}
+ failed(){this.activate('error',false);this.hint('Сеанс завершён. Для новой передачи нужен новый QR.');}
+ stopped(){this.activate('stopped',false);this.hint('Сеанс остановлен. Закрываю вкладку…');this.attemptClose();}
+ expired(){this.activate('expired',false);this.hint('Временная копия удалена. Для новой передачи нужен новый QR.');}
+ attemptClose(){try{this.win.close()}catch(_){}if(!this.win.closed)this.hint('Сеанс завершён. Браузер не разрешил автоматически закрыть вкладку. Закройте её вручную.');}
+ async click(){
+  if(this.phase==='active'||this.busy)return false;
+  if(this.phase==='saveError')return this.saveAutomatically(this.acknowledged);
+  this.busy=true;this.button.disabled=true;const cleaned=await this.discard();if(cleaned===false){this.busy=false;this.button.disabled=false;this.hint('Временная копия ещё не удалена. Повторите закрытие.');return false}this.activate('closed',this.acknowledged);this.busy=false;this.button.disabled=false;this.attemptClose();return true;
+ }
+}
+
+const $=id=>document.getElementById(id);
+const screenHold=new ScreenHold(document,navigator,text=>{
+ const el=$('awakeStatus');
+ const warning=text.includes('не поддерживает')||text.includes('не разрешили')||text.includes('не разрешила')||text.includes('система сняла удержание');
+ el.textContent=warning?text:'';el.hidden=!warning;
+});
+document.addEventListener?.('visibilitychange',()=>{void screenHold.visibility()});
+const terminalClose=new TerminalCloseV3(window,{close:$('closeTab'),receive:$('receive'),hint:text=>{$('closeHint').textContent=text}},discardRestored,deliver,()=>restored);
+$('closeTab').onclick=()=>{void terminalClose.click()};
+let pair=null,restored=null,controller=null,leaving=false,probing=false,diagnostic=false,session=null,stopRequest=null,stoppedByUser=false,cleanupTimer=null;
+async function discardRestored(){
+ const keep=restored;
+ if(keep?.cleanup)try{await keep.cleanup()}catch(e){return false}
+ if(restored===keep)restored=null;clearTimeout(cleanupTimer);cleanupTimer=null;
+ $('receive').disabled=true;$('receive').hidden=true;return true;
+}
+
+async function probeDisk(){
+ let sink=null,result=null;
+ try{sink=await createDiskSink(4);await sink.write(new Uint8Array([79,77,73,65]));result=await sink.finish();sink=null;
+  if(await result.data.text()!=='OMIA')throw new StorageFailure('Проверка записанных данных не прошла.');
+ }finally{if(sink)await sink.abort();if(result)await result.cleanup()}
+}
+function show(text){$('status').textContent=text}
+function parseFragment(hash){
+ const m=String(hash).match(/^#OMIAL2\.((?:[0-9]{1,3}\.){3}[0-9]{1,3}):([1-9][0-9]{0,4})\.([A-Za-z0-9_-]{32})\.([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})$/);
+ if(!m)throw Error('Неверный или неполный локальный QR-код OMIA.');
+ const a=m[1].split('.').map(Number),port=Number(m[2]);
+ if(a.some(x=>x<0||x>255)||a.join('.')!==m[1]||port>65535||!(a[0]===10||(a[0]===172&&a[1]>=16&&a[1]<=31)||(a[0]===192&&a[1]===168)))throw Error('Разрешён только частный локальный адрес.');
+ const path='/'+m[3]+'.omia';return {url:'http://'+a.join('.')+':'+port+path,path,auth:m[4],key:m[5]};
+}
+try{
+ if(!globalThis.crypto?.subtle||!globalThis.isSecureContext||location.protocol!=='https:')throw Error('Требуется защищённая HTTPS-страница.');
+ if(location.hash){pair=parseFragment(location.hash);history.replaceState(null,'',location.pathname);show('Файл готов к прямому защищённому получению. Оба устройства должны быть в одной частной сети. Если браузер запросит доступ к локальной сети, разрешите только для этой передачи.');}
+ else{diagnostic=true;$('receive').textContent='Проверить приём больших файлов';show('Проверка браузера телефона. Никакие личные файлы не читаются и не отправляются.');}
+ $('receive').disabled=false;
+}catch(e){show(e.message)}
+window.addEventListener('pagehide',()=>{leaving=true;screenHold.stop();controller?.abort();pair=null;});
+$('stopReceive').onclick=()=>{screenHold.stop();stoppedByUser=true;controller?.abort();stopRequest=session?.cancelOnServer();$('stopReceive').disabled=true;show('Останавливаю получение…');};
+async function deliver(){
+ saveAs(restored.data,restored.name);
+ show('Скачивание запущено: '+restored.name+'.');
+ terminalClose.handedOff(restored.acknowledged);
+}
+$('receive').onclick=async()=>{
+ if(leaving||controller||probing)return;
+ if(restored)return;
+ if(!pair){if(!diagnostic)return;probing=true;$('receive').disabled=true;try{await probeDisk();show('Хранилище доступно: тест записи, чтения и удаления прошёл. Теперь можно испытывать большие файлы.')}catch(e){show('Дисковое хранилище недоступно. Большие файлы на этом браузере пока не поддерживаются.')}finally{probing=false;$('receive').disabled=false}return;}
+ controller=new AbortController();void screenHold.begin(true);let total=null,stage='network',result=null;$('receive').disabled=true;$('stopReceive').hidden=false;$('stopReceive').disabled=false;
+ try{
+  show('Подготавливаю прямое получение…');if(leaving)throw new Cancelled('Остановлено.');
+  total=setTimeout(()=>controller?.abort(),4*3600*1000);
+  session=await new ResumeSession(pair,controller.signal,left=>show(`Связь прервана. Ожидаю восстановления • осталось ${left} с. Не закрывайте страницу.`)).init();
+  result=await openResumable(session,pair.key,(got,size)=>show('Получение и проверка… '+Math.floor(got/1024/1024)+' из '+Math.ceil(size/1024/1024)+' МиБ'));
+  if(leaving||controller.signal.aborted)throw new Cancelled('Остановлено.');
+  show('Файл расшифрован и проверен. Подтверждаю получение компьютеру…');const acknowledged=await session.acknowledge(result.endIndex);
+  if(leaving||controller.signal.aborted)throw new Cancelled('Остановлено.');
+  restored=result;restored.acknowledged=acknowledged;result=null;pair=null;stage='save';
+ if(restored.cleanup){const keep=restored;const expire=async()=>{if(restored!==keep)return;if(terminalClose.busy){cleanupTimer=setTimeout(expire,900000);return}if(!await discardRestored()){cleanupTimer=setTimeout(expire,900000);return}show('Временная копия удалена. Для нового скачивания создайте QR.');terminalClose.expired()};cleanupTimer=setTimeout(expire,900000)}
+
+  show('Файл получен и проверен: '+restored.name+'.');await terminalClose.saveAutomatically(acknowledged);
+ }catch(e){if((e instanceof CryptoFailure||e instanceof StorageFailure)&&!leaving)stopRequest=session?.cancelOnServer();if(result?.cleanup)try{await result.cleanup()}catch(_){}if(!leaving)show(e instanceof Cancelled||controller.signal.aborted?'Получение остановлено. Частичные данные не сохранены.':e instanceof CryptoFailure?'Проверка файла не прошла. Файл не сохранён.':e instanceof StorageFailure?'Недоступно дисковое хранилище или недостаточно места. Новый файл не сохранён.':stage==='save'?'Браузер не открыл загрузку. Повторите сохранение.':'Прямой приём не удался: проверьте общую частную сеть и доступ браузера. Интернет-передача не запускалась. Создайте новый QR-код; не отключайте защиту браузера.');}
+ finally{screenHold.stop();clearTimeout(total);await session?.dispose();session=null;pair=null;controller=null;$('stopReceive').hidden=true;$('receive').disabled=!restored;
+  if(stopRequest)try{await stopRequest}catch(_){}stopRequest=null;
+  if(!leaving&&!restored){$('receive').hidden=true;if(stoppedByUser)terminalClose.stopped();else terminalClose.failed()}
+ }
+
+};
+</script></body></html>
